@@ -9,7 +9,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android:
@@ -33,25 +33,11 @@ jobs:
           apk="$(find apps/android/build/outputs/apk -type f -name '*-arm64-v8a-release.apk' -print -quit)"
           mkdir -p dist
           cp "$apk" "dist/Neto-${GITHUB_REF_NAME}-android-arm64-v8a.apk"
-      - name: Generate release notes
-        shell: bash
-        run: |
-          prev_tag="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
-          {
-            echo "## 更新日志"
-            if [ -n "$prev_tag" ]; then
-              git log --no-merges --pretty=format:'- %s' "${prev_tag}..HEAD"
-              echo ""
-              echo ""
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${prev_tag}...${GITHUB_REF_NAME}"
-            else
-              git log --no-merges -n 20 --pretty=format:'- %s' HEAD
-            fi
-          } > RELEASE_NOTES.md
-      - uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@v7
         with:
-          files: dist/Neto-${{ github.ref_name }}-android-arm64-v8a.apk
-          body_path: RELEASE_NOTES.md
+          name: release-android
+          if-no-files-found: error
+          path: dist/*.apk
 
   windows:
     runs-on: windows-2022
@@ -91,11 +77,13 @@ jobs:
           & $iscc "/DMyAppVersion=$ver" "/DOutputBaseFilename=Neto-$tag-windows-x64-setup" 'apps/windows/installer/Neto.iss'
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path "dist/Neto-$tag-windows-x64-setup.exe")) { throw "Neto-$tag-windows-x64-setup.exe missing" }
-      - uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@v7
         with:
-          files: |
-            dist/Neto-${{ github.ref_name }}-windows-x64-setup.exe
-            dist/Neto-${{ github.ref_name }}-windows-x64.zip
+          name: release-windows
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.zip
 
   linux-wayland:
     runs-on: ${{ matrix.runner }}
@@ -123,6 +111,37 @@ jobs:
           cp apps/linux/data/io.github.moeclubm.Neto.svg "$pkg_root/usr/share/icons/hicolor/scalable/apps/"
           printf 'Package: neto\nVersion: %s\nSection: net\nPriority: optional\nArchitecture: %s\nDepends: libc6, libgtk-4-1, libadwaita-1-0\nMaintainer: MoeclubM\nDescription: Neto native subscription and proxy client for Linux Wayland\n' "$ver" "${{ matrix.arch }}" > "$pkg_root/DEBIAN/control"
           dpkg-deb --root-owner-group --build "$pkg_root" "dist/neto_${ver}_${{ matrix.arch }}.deb"
-      - uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@v7
         with:
-          files: dist/neto_*_${{ matrix.arch }}.deb
+          name: release-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          path: dist/*.deb
+
+  publish:
+    name: Publish complete release with maintained notes
+    needs: [android, windows, linux-wayland]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: docs/releases
+      # Publish once, after the full platform matrix has succeeded.
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify packages and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          test -s "$notes"
+          shopt -s nullglob
+          assets=(dist/*.apk dist/*.exe dist/*.zip dist/*.deb)
+          test "${#assets[@]}" -eq 5
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$notes" "${assets[@]}"
