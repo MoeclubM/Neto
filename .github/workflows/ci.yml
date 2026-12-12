@@ -25,7 +25,7 @@ jobs:
       - name: Install native build dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libclang-dev
       - name: Test shared Rust crates
-        run: cargo test --workspace --exclude neto-ui-gtk --exclude neto-linux
+        run: cargo test --locked --workspace --exclude neto-ui-gtk --exclude neto-linux
 
   android:
     name: Android native APK (arm64-v8a)
