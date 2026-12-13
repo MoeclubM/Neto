@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "neto-core"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "aerion",
  "anyhow",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "neto-ffi"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "anyhow",
  "jni",
@@ -2515,7 +2515,7 @@ dependencies = [
 
 [[package]]
 name = "neto-linux"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "anyhow",
  "gtk4",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "neto-platform-android"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "aerion",
  "anyhow",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "neto-platform-linux"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "anyhow",
  "ksni",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "neto-platform-windows"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "anyhow",
  "neto-core",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "neto-service"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "aerion",
  "anyhow",
@@ -2573,7 +2573,7 @@ dependencies = [
 
 [[package]]
 name = "neto-ui-gtk"
-version = "0.0.15"
+version = "0.0.16"
 dependencies = [
  "anyhow",
  "gtk4",
