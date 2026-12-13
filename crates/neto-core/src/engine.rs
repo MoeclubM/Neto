@@ -1830,6 +1830,13 @@ impl NetoController {
                 telemetry::clear_logs();
                 Ok(json!({ "ok": true }))
             }
+            "markdown_runs" => {
+                let text = params
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .context("missing text")?;
+                Ok(serde_json::to_value(crate::markdown::parse(text))?)
+            }
             "list_connections" => Ok(serde_json::to_value(connections::snapshot_connections())?),
             "close_connection" => {
                 let id = params

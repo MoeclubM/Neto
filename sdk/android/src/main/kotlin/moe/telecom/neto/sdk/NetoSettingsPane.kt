@@ -5,9 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -43,7 +39,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -302,100 +297,72 @@ fun NetoSettingsPane(
 
     val updateInfo = pendingUpdate
     if (updateInfo != null) {
-        OverlayDialog(
+        val prog = downloadProgress
+        val pct = prog?.percent
+        val status = when {
+            !downloadingUpdate -> null
+            pct != null && prog.totalBytes > 0L ->
+                "正在下载安装包… $pct% (${formatNetoBytes(prog.downloadedBytes)} / ${formatNetoBytes(prog.totalBytes)})"
+            prog != null && prog.downloadedBytes > 0L ->
+                "正在下载安装包… 已下载 ${formatNetoBytes(prog.downloadedBytes)}"
+            else -> "正在连接下载源…"
+        }
+        NetoUpdateDialog(
             show = showUpdateDialog,
             title = "发现新版本 ${updateInfo.latestVersion}",
-            summary = buildString {
-                append("当前版本 v${appVersion.removePrefix("v")} → 最新版本 ${updateInfo.latestVersion}")
-                if (updateInfo.releaseNotes.isNotBlank()) {
-                    append("\n\n")
-                    append(updateInfo.releaseNotes)
-                }
-            },
+            version = "当前版本 v${appVersion.removePrefix("v")} → 最新版本 ${updateInfo.latestVersion}",
+            notes = updateInfo.releaseNotes,
+            downloadStatus = status,
+            percent = pct,
+            error = downloadError,
             onDismissRequest = { if (!downloadingUpdate) showUpdateDialog = false },
         ) {
-            if (downloadingUpdate || downloadError != null) {
-                val prog = downloadProgress
-                val pct = prog?.percent
-                if (downloadingUpdate) {
-                    val frac = ((pct ?: 8).coerceIn(4, 100)) / 100f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(frac)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(MiuixTheme.colorScheme.primary),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val statusLine = if (pct != null && (prog.totalBytes > 0L)) {
-                        "正在下载安装包… $pct% (${formatNetoBytes(prog.downloadedBytes)} / ${formatNetoBytes(prog.totalBytes)})"
-                    } else if ((prog?.downloadedBytes ?: 0L) > 0L) {
-                        "正在下载安装包… 已下载 ${formatNetoBytes(prog!!.downloadedBytes)}"
-                    } else {
-                        "正在连接下载源…"
-                    }
-                    Text(statusLine, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(Modifier.height(12.dp))
-                } else if (downloadError != null) {
-                    Text("下载失败：$downloadError", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = if (downloadingUpdate) "后台下载" else "稍后",
-                    onClick = { showUpdateDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = if (downloadingUpdate) "下载中…" else if (onInstallApk != null && updateInfo.downloadUrl.endsWith(".apk", ignoreCase = true)) "下载并安装" else "下载更新",
-                    onClick = {
-                        if (downloadingUpdate) return@TextButton
-                        val target = updateInfo.downloadUrl.ifBlank { updateInfo.releaseUrl }
-                        if (onInstallApk != null && target.endsWith(".apk", ignoreCase = true)) {
-                            downloadingUpdate = true
-                            downloadError = null
-                            scope.launch {
-                                try {
-                                    val dir = File(context.cacheDir, "apk-updates").apply { mkdirs() }
-                                    val apkFile = File(dir, "update.apk")
-                                    NetoUpdateNotifier.downloadWithNotifications(
-                                        context = context,
-                                        client = client,
-                                        appTitle = appTitle,
-                                        version = updateInfo.latestVersion,
-                                        url = target,
-                                        targetFile = apkFile,
-                                        onProgress = { snap -> downloadProgress = snap },
-                                    )
-                                    showUpdateDialog = false
-                                    onInstallApk(context, apkFile)
-                                } catch (err: Throwable) {
-                                    downloadError = err.message ?: "下载失败"
-                                } finally {
-                                    downloadingUpdate = false
-                                }
-                            }
-                        } else if (target.isNotBlank()) {
-                            showUpdateDialog = false
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            TextButton(
+                text = if (downloadingUpdate) "后台下载" else "稍后",
+                onClick = { showUpdateDialog = false },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = if (downloadingUpdate) "下载中…" else if (onInstallApk != null && updateInfo.downloadUrl.endsWith(".apk", ignoreCase = true)) "下载并安装" else "下载更新",
+                onClick = {
+                    if (downloadingUpdate) return@TextButton
+                    val target = updateInfo.downloadUrl.ifBlank { updateInfo.releaseUrl }
+                    if (onInstallApk != null && target.endsWith(".apk", ignoreCase = true)) {
+                        downloadProgress = null
+                        downloadingUpdate = true
+                        downloadError = null
+                        scope.launch {
+                            try {
+                                val dir = File(context.cacheDir, "apk-updates").apply { mkdirs() }
+                                val apkFile = File(dir, "update.apk")
+                                NetoUpdateNotifier.downloadWithNotifications(
+                                    context = context,
+                                    client = client,
+                                    appTitle = appTitle,
+                                    version = updateInfo.latestVersion,
+                                    url = target,
+                                    targetFile = apkFile,
+                                    onProgress = { snap -> downloadProgress = snap },
+                                )
+                                showUpdateDialog = false
+                                onInstallApk(context, apkFile)
+                            } catch (err: Throwable) {
+                                downloadError = err.message ?: "下载失败"
+                            } finally {
+                                downloadingUpdate = false
                             }
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = !downloadingUpdate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+                    } else if (target.isNotBlank()) {
+                        showUpdateDialog = false
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                enabled = !downloadingUpdate,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
     }
 }

@@ -596,10 +596,11 @@ public sealed class SettingsPageView
         var xamlRoot = _xamlRootProvider?.Invoke() ?? Root.XamlRoot;
         if (xamlRoot == null) return;
 
-        var bodyStack = new StackPanel { Spacing = 10, MinWidth = 380 };
+        var bodyStack = new StackPanel { Spacing = 10 };
         bodyStack.Children.Add(new TextBlock
         {
             Text = $"当前版本 v{_currentVersion}  →  最新版本 {info.LatestVersion}",
+            TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeights.SemiBold,
         });
         if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
@@ -607,14 +608,7 @@ public sealed class SettingsPageView
             bodyStack.Children.Add(new ScrollViewer
             {
                 MaxHeight = 240,
-                Content = new TextBlock
-                {
-                    Text = info.ReleaseNotes,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 12,
-                    IsTextSelectionEnabled = true,
-                    Style = NetoUiFactory.StyleResource("NetoSecondaryTextStyle"),
-                },
+                Content = await NetoUiFactory.CreateMarkdownAsync(info.ReleaseNotes),
             });
         }
         var progressBar = new ProgressBar { IsIndeterminate = true, Visibility = Visibility.Collapsed };

@@ -2,6 +2,7 @@ using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
@@ -26,6 +27,32 @@ public static class NetoUiFactory
     {
         text.ClearValue(TextBlock.ForegroundProperty);
         text.Style = StyleResource(key);
+    }
+
+    public static async Task<TextBlock> CreateMarkdownAsync(string text)
+    {
+        var runs = await NetoNativeBridge.CallAsync("markdown_runs", new { text });
+        var block = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        foreach (var node in runs.AsArray())
+        {
+            var part = node!.AsObject();
+            var run = new Run { Text = part["text"]!.GetValue<string>() };
+            if (part["heading"]!.GetValue<bool>()) run.FontSize = 17;
+            if (part["bold"]!.GetValue<bool>()) run.FontWeight = FontWeights.Bold;
+            if (part["italic"]!.GetValue<bool>()) run.FontStyle = global::Windows.UI.Text.FontStyle.Italic;
+            if (part["code"]!.GetValue<bool>()) run.FontFamily = new FontFamily("Consolas");
+            if (Uri.TryCreate(part["link"]?.GetValue<string>(), UriKind.Absolute, out var url))
+            {
+                var link = new Hyperlink { NavigateUri = url };
+                link.Inlines.Add(run);
+                block.Inlines.Add(link);
+            }
+            else
+            {
+                block.Inlines.Add(run);
+            }
+        }
+        return block;
     }
 
     public static Border CreateCard(UIElement child, Thickness? padding = null)

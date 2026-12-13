@@ -628,14 +628,9 @@ impl SettingsView {
                                     .body(format!("当前版本 v{cur} → 最新版本 {latest}"))
                                     .build();
                                 if !notes.is_empty() {
-                                    let notes_lbl = gtk::Label::builder()
-                                        .label(&notes)
-                                        .wrap(true)
-                                        .xalign(0.0)
-                                        .selectable(true)
-                                        .build();
+                                    let notes_lbl = crate::format::markdown_label(&notes);
                                     let scroll = gtk::ScrolledWindow::builder()
-                                        .min_content_height(100)
+                                        .hscrollbar_policy(gtk::PolicyType::Never)
                                         .max_content_height(260)
                                         .propagate_natural_height(true)
                                         .child(&notes_lbl)

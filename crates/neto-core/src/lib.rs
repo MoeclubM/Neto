@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod doh;
 pub mod engine;
 pub mod http_proxy;
+pub mod markdown;
 pub mod mihomo_sanitize;
 pub mod profile;
 pub mod protocol;
