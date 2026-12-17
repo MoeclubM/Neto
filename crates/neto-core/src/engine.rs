@@ -37,6 +37,102 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use tokio::task::JoinSet;
 
+fn append_manual_node_yaml(original: &str, node: &Value) -> Result<String> {
+    let name = node.get("name").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+        .context("缺少节点名称")?;
+    ensure!(!matches!(name.to_ascii_uppercase().as_str(), "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE"), "节点名称是系统保留名称");
+    let mut root: serde_yaml::Mapping = serde_yaml::from_str(original).context("本地配置无法解析")?;
+    let proxies_key = serde_yaml::Value::String("proxies".into());
+    let groups_key = serde_yaml::Value::String("proxy-groups".into());
+    let groups_alt = serde_yaml::Value::String("proxy_groups".into());
+    let name_key = serde_yaml::Value::String("name".into());
+    let same_name = |entry: &serde_yaml::Value| {
+        entry.as_mapping().and_then(|map| map.get(&name_key)).and_then(serde_yaml::Value::as_str)
+            == Some(name)
+    };
+    ensure!(![groups_key, groups_alt].iter().any(|key| root.get(key)
+        .and_then(serde_yaml::Value::as_sequence).is_some_and(|entries| entries.iter().any(same_name))), "节点名称与策略组重名");
+    let proxies = root.entry(proxies_key).or_insert_with(|| serde_yaml::Value::Sequence(Vec::new()))
+        .as_sequence_mut().context("本地配置的 proxies 不是列表")?;
+    ensure!(!proxies.iter().any(same_name), "节点名称已存在");
+    proxies.push(serde_yaml::to_value(node)?);
+    Ok(serde_yaml::to_string(&root)?)
+}
+
+#[cfg(test)]
+mod manual_profile_layout_tests {
+    use super::*;
+
+    #[test]
+    fn append_manual_node_preserves_existing_nodes_and_rules() {
+        let original = "proxies: [{name: old, type: socks5, server: old.example, port: 1080}]\nproxy-groups: [{name: select, type: select, proxies: [old]}]\nrules: [MATCH, DIRECT]\n";
+        let node = json!({"name": "new: #1", "type": "socks5", "server": "example.org", "port": 1080, "password": "a: #b"});
+        let updated = append_manual_node_yaml(original, &node).unwrap();
+        let before: serde_yaml::Value = serde_yaml::from_str(original).unwrap();
+        let after: serde_yaml::Value = serde_yaml::from_str(&updated).unwrap();
+        assert_eq!(after["rules"], before["rules"]);
+        assert_eq!(after["proxy-groups"], before["proxy-groups"]);
+        assert_eq!(after["proxies"][0], before["proxies"][0]);
+        assert_eq!(after["proxies"][1]["name"].as_str(), Some("new: #1"));
+        assert_eq!(after["proxies"][1]["password"].as_str(), Some("a: #b"));
+        assert!(append_manual_node_yaml(&updated, &node).is_err());
+    }
+
+    #[tokio::test]
+    async fn empty_manual_profile_can_accept_its_first_node() {
+        let original = json!({
+            "proxies": [],
+            "proxy-groups": [{"name": "节点选择", "type": "select", "include-all": true, "proxies": ["DIRECT"]}],
+            "rules": ["MATCH,节点选择"]
+        }).to_string();
+        let empty = parse_yaml_profile(&original).await.unwrap();
+        assert!(empty.nodes.is_empty());
+        assert_eq!(empty.proxy_groups[0].proxies, vec!["DIRECT"]);
+        let node = json!({"name": "Example", "type":"socks5", "server":"example.org", "port":1080});
+        let changed = append_manual_node_yaml(&original, &node).unwrap();
+        let populated = parse_yaml_profile(&changed).await.unwrap();
+        assert_eq!(populated.nodes.len(), 1);
+        assert!(populated.nodes[0].supported);
+        assert!(populated.proxy_groups[0].proxies.iter().any(|name| name == "Example"));
+        assert_eq!(populated.rules_preview, empty.rules_preview);
+    }
+
+    #[tokio::test]
+    async fn manual_profile_and_node_survive_controller_restart() {
+        struct TestDir(PathBuf);
+        impl Drop for TestDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = TestDir(std::env::temp_dir().join(format!("neto-manual-{}-{}", std::process::id(), telemetry::now_ms())));
+        let controller = NetoController::new(&dir.0, "Neto-test", None).unwrap();
+        let yaml = json!({"proxies": [], "rules": ["MATCH,DIRECT"]}).to_string();
+        let id = controller.import_local_profile("测试配置", &yaml).await.unwrap();
+        let invalid = json!({"name":"坏节点", "type":"unsupported", "server":"example.org", "port":1080});
+        assert!(controller.append_local_profile_node(&id, &invalid).await.is_err());
+        assert_eq!(controller.get_profile_yaml(Some(&id)).unwrap(), yaml);
+        let node = json!({"name":"测试节点", "type":"socks5", "server":"example.org", "port":1080});
+        controller.append_local_profile_node(&id, &node).await.unwrap();
+        let written = controller.get_profile_yaml(Some(&id)).unwrap();
+        assert!(controller.append_local_profile_node(&id, &node).await.is_err());
+        drop(controller);
+        let restored = NetoController::new(&dir.0, "Neto-test", None).unwrap();
+        assert_eq!(restored.get_profile_yaml(Some(&id)).unwrap(), written);
+        let parsed = parse_yaml_profile(&written).await.unwrap();
+        assert_eq!(parsed.nodes.len(), 1);
+        assert_eq!(parsed.nodes[0].name, "测试节点");
+        assert_eq!(parsed.rules_preview, vec!["MATCH,DIRECT"]);
+    }
+
+    #[test]
+    fn append_manual_node_rejects_group_collision_and_non_list() {
+        let node = json!({"name": "pick", "type": "http", "server": "example.org", "port": 80});
+        assert!(append_manual_node_yaml("proxy-groups: [{name: pick}]\n", &node).is_err());
+        assert!(append_manual_node_yaml("proxies: bad\n", &node).is_err());
+    }
+}
+
 pub trait PlatformHooks: Send + Sync {
     fn app_id(&self) -> &str {
         "Neto"
@@ -700,6 +796,45 @@ impl NetoController {
             self.refresh_profile(Some(id)).await?;
         }
         Ok(())
+    }
+
+    /// Append to a local profile without changing subscription data or existing routing rules.
+    pub async fn append_local_profile_node(&self, id: &str, node: &Value) -> Result<()> {
+        let original = {
+            let guard = self.state.lock().expect("controller state lock poisoned");
+            let profile = guard.store.profiles.iter().find(|p| p.id == id)
+                .context("找不到本地配置")?;
+            ensure!(profile.kind == "local" && profile.url.is_empty(), "只能修改本地配置");
+            profile.raw_yaml.clone().context("找不到本地配置原文")?
+        };
+        let updated = append_manual_node_yaml(&original, node)?;
+        let mut payload = parse_yaml_profile(&updated).await?;
+        let name = node.get("name").and_then(Value::as_str).context("缺少节点名称")?;
+        ensure!(
+            payload.nodes.iter().any(|entry| entry.name == name && entry.supported),
+            "节点无法解析或协议参数不受支持"
+        );
+
+        {
+            let mut guard = self.state.lock().expect("controller state lock poisoned");
+            let profile = guard.store.profiles.iter_mut().find(|p| p.id == id)
+                .context("找不到本地配置")?;
+            ensure!(
+                profile.kind == "local" && profile.url.is_empty()
+                    && profile.raw_yaml.as_deref() == Some(original.as_str()),
+                "配置已改变，请重新打开后再试"
+            );
+            merge_preserved_latencies(&profile.nodes, &mut payload.nodes);
+            merge_preserved_groups(&profile.proxy_groups, &mut payload.proxy_groups, &payload.nodes);
+            profile.updated_at_unix = telemetry::now_ms() / 1000;
+            profile.nodes = payload.nodes;
+            profile.proxy_groups = payload.proxy_groups;
+            profile.route_config_yaml = payload.route_config_yaml;
+            profile.raw_yaml = payload.raw_yaml;
+            profile.rule_count = payload.rule_count;
+            profile.rules_preview = payload.rules_preview;
+        }
+        self.persist()
     }
 
     pub fn get_profile_yaml(&self, profile_id: Option<&str>) -> Result<String> {
@@ -2099,6 +2234,12 @@ impl NetoController {
                     .map(|v| v as u32);
                 let yaml = params.get("yaml").and_then(Value::as_str);
                 self.update_profile(id, name, url, flag, mins, yaml).await?;
+                Ok(serde_json::to_value(self.snapshot())?)
+            }
+            "append_local_profile_node" => {
+                let id = params.get("id").and_then(Value::as_str).context("missing id")?;
+                let node = params.get("node").context("missing node")?;
+                self.append_local_profile_node(id, node).await?;
                 Ok(serde_json::to_value(self.snapshot())?)
             }
             "get_profile_yaml" => {

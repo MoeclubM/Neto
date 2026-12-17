@@ -1,8 +1,11 @@
 package moe.telecom.neto.sdk
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,29 +33,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 @Composable
 fun NetoTheme(themeMode: String, content: @Composable () -> Unit) {
-    val mode = when (themeMode) {
-        "dark" -> ColorSchemeMode.MonetDark
-        "light" -> ColorSchemeMode.MonetLight
-        else -> ColorSchemeMode.MonetSystem
+    val dark = when (themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
     }
-    val controller = remember(mode) { ThemeController(mode) }
-    MiuixTheme(controller = controller, content = content)
+    val context = LocalContext.current
+    val colors = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    MaterialTheme(colorScheme = colors, content = content)
 }
 
 @Composable
@@ -52,7 +55,7 @@ fun NetoPreferenceCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
+    NetoCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
@@ -75,9 +78,8 @@ fun NetoSubpageHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TextButton(
-            text = "← 返回",
             onClick = onBack,
-        )
+        ) { Text("← 返回") }
         Text(
             text = title,
             fontWeight = FontWeight.SemiBold,
@@ -102,21 +104,20 @@ fun NetoEditPreference(
 ) {
     var show by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(value) }
-    ArrowPreference(
+    NetoArrowPreference(
         title = title,
         summary = summary ?: value.ifBlank { "未设置" },
         onClick = {
             draft = value
             show = true
         },
-        holdDownState = show,
     )
-    OverlayDialog(
+    NetoDialog(
         show = show,
         title = title,
         onDismissRequest = { show = false },
     ) {
-        TextField(
+        OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
             singleLine = singleLine,
@@ -127,24 +128,22 @@ fun NetoEditPreference(
         )
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             TextButton(
-                text = "取消",
                 onClick = { show = false },
                 modifier = Modifier.weight(1f),
-            )
+            ) { Text("取消") }
             Spacer(Modifier.width(16.dp))
-            TextButton(
-                text = "确定",
+            Button(
                 onClick = {
                     onConfirm(draft.trim())
                     show = false
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            ) { Text("确定") }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetoSpeedChartCard(
     upload: List<Long>,
@@ -154,47 +153,55 @@ fun NetoSpeedChartCard(
     modifier: Modifier = Modifier,
     title: String? = null,
 ) {
-    val gridColor = MiuixTheme.colorScheme.outline
-    val upColor = MiuixTheme.colorScheme.primary
-    val downColor = MiuixTheme.colorScheme.secondary
-    Card(modifier = modifier, insideMargin = PaddingValues(12.dp)) {
-        if (!title.isNullOrBlank()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    val gridColor = MaterialTheme.colorScheme.outline
+    val upColor = MaterialTheme.colorScheme.primary
+    val downColor = MaterialTheme.colorScheme.secondary
+    NetoCard(modifier = modifier, contentPadding = PaddingValues(12.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = "↑ ${formatNetoSpeed(upBps)}  ↓ ${formatNetoSpeed(downBps)}",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            }
+            Text(
+                text = "↑ ${formatNetoSpeed(upBps)}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = upColor,
+            )
+            Text(
+                text = "↓ ${formatNetoSpeed(downBps)}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = downColor,
+            )
+        }
+        if (upload.size >= 2 || download.size >= 2) {
+            Spacer(Modifier.height(8.dp))
+            Canvas(modifier = Modifier.fillMaxWidth().height(68.dp)) {
+                drawChartGrid(gridColor)
+                val peak = ((upload + download).maxOrNull() ?: 1L).coerceAtLeast(1L)
+                drawSeriesLine(download, peak, downColor)
+                drawSeriesLine(upload, peak, upColor)
             }
         } else {
             Text(
-                "↑ ${formatNetoSpeed(upBps)}  ↓ ${formatNetoSpeed(downBps)}",
-                style = MiuixTheme.textStyles.body2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = "暂无速率采样",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        Canvas(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            drawChartGrid(gridColor)
-            val peak = ((upload + download).maxOrNull() ?: 1L).coerceAtLeast(1L)
-            drawSeriesLine(download, peak, downColor)
-            drawSeriesLine(upload, peak, upColor)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetoLatencyChartCard(
     samples: List<Long>,
@@ -203,46 +210,31 @@ fun NetoLatencyChartCard(
     title: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val gridColor = MiuixTheme.colorScheme.outline
-    val lineColor = MiuixTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.outline
+    val lineColor = MaterialTheme.colorScheme.primary
     val label = if (currentMs != null && currentMs >= 0L) "$currentMs ms" else "- ms"
-    Card(modifier = modifier, insideMargin = PaddingValues(12.dp)) {
-        if (!title.isNullOrBlank() || trailing != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!title.isNullOrBlank()) {
-                        Text(
-                            text = title,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = lineColor,
-                    )
-                }
-                if (trailing != null) {
-                    trailing()
-                }
+    NetoCard(modifier = modifier, contentPadding = PaddingValues(12.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (!title.isNullOrBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
-        } else {
             Text(
-                label,
-                style = MiuixTheme.textStyles.body2,
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = lineColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterVertically),
             )
+            if (trailing != null) trailing()
         }
         Spacer(Modifier.height(8.dp))
         Canvas(modifier = Modifier.fillMaxWidth().height(68.dp)) {

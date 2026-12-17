@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,10 +15,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,14 +47,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,71 +107,102 @@ fun NetoConnectionsPane(
         "活跃 ${connSnap.active.size} · ↑ ${formatNetoSpeed(connSnap.totalUploadSpeedBps)} ↓ ${formatNetoSpeed(connSnap.totalDownloadSpeedBps)} · 累计 ↑ ${formatNetoBytes(connSnap.totalUploadBytes)} ↓ ${formatNetoBytes(connSnap.totalDownloadBytes)}"
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        overscrollEffect = null,
+    ) {
+        item(key = "connection-filters") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = { subTab = "active" },
-                    modifier = Modifier.weight(1f),
-                    colors = if (!isClosed) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                ) {
-                    Text(if (connSnap.active.isNotEmpty()) "活跃 (${connSnap.active.size})" else "活跃", maxLines = 1)
-                }
-                Button(
-                    onClick = { subTab = "closed" },
-                    modifier = Modifier.weight(1f),
-                    colors = if (isClosed) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                ) {
-                    Text(if (connSnap.closed.isNotEmpty()) "已关 (${connSnap.closed.size})" else "已关闭", maxLines = 1)
-                }
-                Button(
-                    onClick = { paused = !paused },
-                    colors = if (paused) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                ) {
-                    Text(if (paused) "继续" else "暂停", maxLines = 1)
-                }
-                Button(
-                    onClick = {
-                        if (isClosed) {
-                            client.clearClosedConnections()
-                        } else {
-                            client.closeAllConnections()
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val inline = maxWidth >= 460.dp && LocalDensity.current.fontScale < 1.3f
+                    val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
+                        Row(
+                            modifier = tabsModifier,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                onClick = { subTab = "active" },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = if (!isClosed) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                            ) {
+                                Text("活跃", maxLines = 1)
+                            }
+                            Button(
+                                onClick = { subTab = "closed" },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = if (isClosed) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                            ) {
+                                Text("已关闭", maxLines = 1)
+                            }
                         }
-                        scope.launch {
-                            delay(150L)
-                            connSnap = client.fetchConnections()
+                    }
+                    val actions: @Composable () -> Unit = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            NetoFilterChip(
+                                label = if (paused) "继续刷新" else "暂停刷新",
+                                selected = paused,
+                                onClick = { paused = !paused },
+                            )
+                            TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = {
+                                    if (isClosed) {
+                                        client.clearClosedConnections()
+                                    } else {
+                                        client.closeAllConnections()
+                                    }
+                                    scope.launch {
+                                        delay(150L)
+                                        connSnap = client.fetchConnections()
+                                    }
+                                },
+                                enabled = if (isClosed) connSnap.closed.isNotEmpty() else connSnap.active.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            ) { Text(if (isClosed) "清空历史" else "断开全部") }
                         }
-                    },
-                    enabled = if (isClosed) connSnap.closed.isNotEmpty() else connSnap.active.isNotEmpty(),
-                ) {
-                    Text(if (isClosed) "清空" else "全断", maxLines = 1)
+                    }
+                    if (inline) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            tabs(Modifier.weight(1f))
+                            actions()
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            tabs(Modifier.fillMaxWidth())
+                            actions()
+                        }
+                    }
                 }
-            }
 
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                label = "筛选主机、规则或出站",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("筛选主机、规则或出站", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     netOptions.forEach { (key, label) ->
                         NetoFilterChip(
                             label = label,
@@ -178,112 +210,103 @@ fun NetoConnectionsPane(
                             onClick = { netFilter = key },
                         )
                     }
+                    NetoFilterChip(
+                        label = "排序 · ${sortLabels[sortIndex]}",
+                        selected = sortIndex != 0,
+                        onClick = { sortIndex = (sortIndex + 1) % sortLabels.size },
+                    )
                 }
-                NetoFilterChip(
-                    label = "排序 · ${sortLabels[sortIndex]}",
-                    selected = sortIndex != 0,
-                    onClick = { sortIndex = (sortIndex + 1) % sortLabels.size },
+
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Text(
-                text = summaryText,
-                style = MiuixTheme.textStyles.body2,
-                fontFamily = FontFamily.Monospace,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            overscrollEffect = null,
-        ) {
-            if (filtered.isEmpty()) {
-                item(key = "empty") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(14.dp),
-                    ) {
-                        Text(
-                            text = if (source.isEmpty()) {
-                                if (isClosed) "暂无已关闭会话" else "暂无活跃会话"
-                            } else {
-                                "无匹配会话"
-                            },
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+        if (filtered.isEmpty()) {
+            item(key = "empty") {
+                NetoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Text(
+                        text = if (source.isEmpty()) {
+                            if (isClosed) "暂无已关闭会话" else "暂无活跃会话"
+                        } else {
+                            "无匹配会话"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            } else {
-                items(filtered, key = { "$subTab-${it.id}-${it.closedAtMs}" }) { item ->
-                    val durationMs = if (isClosed) {
-                        (item.closedAtMs - item.startedAtMs).coerceAtLeast(0L)
-                    } else {
-                        (nowMs - item.startedAtMs).coerceAtLeast(0L)
-                    }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        insideMargin = PaddingValues(12.dp),
+            }
+        } else {
+            items(filtered, key = { "$subTab-${it.id}-${it.closedAtMs}" }) { item ->
+                val durationMs = if (isClosed) {
+                    (item.closedAtMs - item.startedAtMs).coerceAtLeast(0L)
+                } else {
+                    (nowMs - item.startedAtMs).coerceAtLeast(0L)
+                }
+                NetoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    contentPadding = PaddingValues(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { detailItem = item to isClosed },
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { detailItem = item to isClosed },
+                            Text(
+                                text = item.host,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text(
-                                    text = item.host,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    NetoInlineBadge(item.network.uppercase())
-                                    if (item.outbound.isNotBlank()) {
-                                        NetoInlineBadge(item.outbound, Color(0xFF3884EB))
-                                    }
-                                    if (item.rule.isNotBlank()) {
-                                        NetoInlineBadge(item.rule)
-                                    }
+                                NetoInlineBadge(item.network.uppercase())
+                                if (item.outbound.isNotBlank()) {
+                                    NetoInlineBadge(item.outbound, Color(0xFF3884EB))
                                 }
-                                Text(
-                                    text = if (isClosed) {
-                                        "↑ ${formatNetoBytes(item.uploadBytes)} ↓ ${formatNetoBytes(item.downloadBytes)} · ${formatNetoDuration(durationMs)} · ${formatNetoTimeMs(item.closedAtMs)}"
-                                    } else {
-                                        "↑ ${formatNetoSpeed(item.uploadSpeedBps)} ↓ ${formatNetoSpeed(item.downloadSpeedBps)} · 累计 ↑ ${formatNetoBytes(item.uploadBytes)} ↓ ${formatNetoBytes(item.downloadBytes)} · ${formatNetoDuration(durationMs)}"
-                                    },
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (item.rule.isNotBlank()) {
+                                    NetoInlineBadge(item.rule)
+                                }
                             }
-                            if (!isClosed) {
-                                TextButton(
-                                    text = "断开",
-                                    onClick = {
-                                        client.closeConnection(item.id)
-                                        scope.launch {
-                                            delay(120L)
-                                            connSnap = client.fetchConnections()
-                                        }
-                                    },
-                                )
-                            }
+                            Text(
+                                text = if (isClosed) {
+                                    "↑ ${formatNetoBytes(item.uploadBytes)} ↓ ${formatNetoBytes(item.downloadBytes)} · ${formatNetoDuration(durationMs)} · ${formatNetoTimeMs(item.closedAtMs)}"
+                                } else {
+                                    "↑ ${formatNetoSpeed(item.uploadSpeedBps)} ↓ ${formatNetoSpeed(item.downloadSpeedBps)} · 累计 ↑ ${formatNetoBytes(item.uploadBytes)} ↓ ${formatNetoBytes(item.downloadBytes)} · ${formatNetoDuration(durationMs)}"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!isClosed) {
+                            TextButton(
+                                onClick = {
+                                    client.closeConnection(item.id)
+                                    scope.launch {
+                                        delay(120L)
+                                        connSnap = client.fetchConnections()
+                                    }
+                                },
+                            ) { Text("断开") }
                         }
                     }
                 }
@@ -292,7 +315,7 @@ fun NetoConnectionsPane(
     }
 
     val currentDetail = detailItem
-    OverlayDialog(
+    NetoDialog(
         show = currentDetail != null,
         title = "会话详情",
         onDismissRequest = { detailItem = null },
@@ -334,13 +357,11 @@ fun NetoConnectionsPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(
-                    text = "关闭",
                     onClick = { detailItem = null },
                     modifier = Modifier.weight(1f),
-                )
+                ) { Text("关闭") }
                 if (!closedFlag) {
                     TextButton(
-                        text = "断开连接",
                         onClick = {
                             client.closeConnection(item.id)
                             detailItem = null
@@ -350,18 +371,16 @@ fun NetoConnectionsPane(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    )
+                    ) { Text("断开连接") }
                 }
-                TextButton(
-                    text = "复制主机",
+                Button(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("host", item.host))
                         detailItem = null
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                ) { Text("复制主机") }
             }
         }
     }
@@ -375,13 +394,13 @@ private fun NetoConnectionDetailRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(72.dp),
         )
         Text(
             text = value,
-            style = MiuixTheme.textStyles.body2,
+            style = MaterialTheme.typography.bodyMedium,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.weight(1f),
         )

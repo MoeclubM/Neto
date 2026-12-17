@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -30,13 +32,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun NetoMarkdown(source: String) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = MaterialTheme.colorScheme.primary
     val content = remember(source, primary) {
         val runs = NetoBridge.call("markdown_runs", JSONObject().put("text", source)).getJSONArray("result")
         val links = TextLinkStyles(style = SpanStyle(color = primary, textDecoration = TextDecoration.Underline))
@@ -63,9 +62,9 @@ fun NetoMarkdown(source: String) {
     Text(
         text = content,
         modifier = Modifier.fillMaxWidth(),
-        style = MiuixTheme.textStyles.body1,
+        style = MaterialTheme.typography.bodyLarge,
         textAlign = TextAlign.Start,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -81,7 +80,7 @@ fun NetoUpdateDialog(
     onDismissRequest: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    OverlayDialog(show = show, title = title, onDismissRequest = onDismissRequest) {
+    NetoDialog(show = show, title = title, onDismissRequest = onDismissRequest, scrollContent = false) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Reserve the action row first. Only the body can grow or scroll.
             key(version, downloadStatus != null, error) {
@@ -92,16 +91,16 @@ fun NetoUpdateDialog(
                     if (downloadStatus != null) {
                         Box(
                             Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                                .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                         ) {
                             Box(
                                 Modifier.fillMaxWidth((percent ?: 8).coerceIn(4, 100) / 100f)
-                                    .height(6.dp).background(MiuixTheme.colorScheme.primary)
+                                    .height(6.dp).background(MaterialTheme.colorScheme.primary)
                             )
                         }
-                        Text(downloadStatus, style = MiuixTheme.textStyles.body2)
+                        Text(downloadStatus, style = MaterialTheme.typography.bodyMedium)
                     } else if (!error.isNullOrBlank()) {
-                        Text("下载失败：$error", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+                        Text("下载失败：$error", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
                     Text(version, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     if (notes.isNotBlank()) NetoMarkdown(notes)

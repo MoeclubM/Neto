@@ -1,8 +1,11 @@
 package moe.telecom.neto.sdk
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,12 +15,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,20 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -52,6 +58,7 @@ fun NetoHomePane(
     onOpenNodes: () -> Unit,
     onOpenProfiles: (() -> Unit)? = null,
     onOpenConnections: (() -> Unit)? = null,
+    onAddLocalNode: (() -> Unit)? = null,
     actionError: String? = null,
     applyStatusBarPadding: Boolean = true,
     showProfilesSummaryWidget: Boolean = true,
@@ -106,11 +113,11 @@ fun NetoHomePane(
 
         item(key = "conn-card") {
             val conn = snapshot.connection
-            val dotColor = when {
+            val dotColor by animateColorAsState(when {
                 conn.connected -> Color(0xFF2AA876)
                 conn.connecting -> Color(0xFFE09F3E)
-                else -> MiuixTheme.colorScheme.outline
-            }
+                else -> MaterialTheme.colorScheme.outline
+            }, label = "connection indicator")
             val statusText = when {
                 conn.connected -> "已连接"
                 conn.connecting -> "连接中"
@@ -137,68 +144,144 @@ fun NetoHomePane(
                 modeLabel
             }
 
-            Card(
+            val canConnect = conn.connected || snapshot.nodes.isNotEmpty() ||
+                snapshot.settings.routingMode.equals("direct", ignoreCase = true)
+            val importProfile = (onAddLocalNode ?: onOpenProfiles).takeUnless { canConnect || conn.connecting }
+            val buttonLabel = when {
+                conn.connecting -> "连接中"
+                conn.connected -> "断开"
+                importProfile != null -> if (onAddLocalNode != null) "添加节点" else "添加订阅"
+                else -> "连接"
+            }
+
+            NetoCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val inline = maxWidth >= 360.dp && LocalDensity.current.fontScale < 1.3f
+                    val status: @Composable (Modifier) -> Unit = { statusModifier ->
+                        Column(
+                            modifier = statusModifier,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Text(
+                                text = detailText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (conn.connected) {
+                                Text(
+                                    text = "连接时长 ${formatNetoDuration(elapsedMs)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (!canConnect && !conn.connecting) {
+                                Text(
+                                    text = "暂无可用节点，可先导入订阅或使用直连。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    val connect: @Composable (Modifier) -> Unit = { buttonModifier ->
+                        Button(
+                            onClick = importProfile ?: onToggleConnect,
+                            modifier = buttonModifier.widthIn(min = 96.dp).heightIn(min = 48.dp),
+                            enabled = !conn.connecting && (canConnect || importProfile != null),
+                            colors = if (conn.connected) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
+                        ) {
+                            Text(buttonLabel)
+                        }
+                    }
+
+                    if (inline) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
-                            )
-                            Text(
-                                text = statusText,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            status(Modifier.weight(1f))
+                            connect(Modifier)
                         }
-                        Text(
-                            text = formatNetoDuration(elapsedMs),
-                            style = MiuixTheme.textStyles.title3,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = detailText,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Button(
-                        onClick = onToggleConnect,
-                        enabled = !conn.connecting && (conn.connected || snapshot.nodes.isNotEmpty() || snapshot.settings.routingMode.equals("direct", ignoreCase = true)),
-                        colors = if (conn.connected) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(
-                            when {
-                                conn.connecting -> "连接中"
-                                conn.connected -> "断开"
-                                else -> "连接"
-                            }
-                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            status(Modifier.fillMaxWidth())
+                            connect(Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
         }
 
-        item(key = "node-selector") {
+        val errorText = actionError?.takeIf { it.isNotBlank() }
+            ?: snapshot.connection.lastError?.takeIf { it.isNotBlank() }
+        if (errorText != null) {
+            item(key = "error-banner") {
+                NetoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = errorText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFD8524C),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (actionError != null) {
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
+                                onClick = client::clearError,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            ) { Text("关闭") }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "routing-mode") {
+            val modes = listOf("rule" to "规则", "global" to "全局", "direct" to "直连")
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                modes.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = snapshot.settings.routingMode.equals(mode, ignoreCase = true),
+                        onClick = { client.setRoutingMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                        icon = {},
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            }
+        }
+
+        if (snapshot.nodes.isNotEmpty() || onAddLocalNode == null) item(key = "node-selector") {
             val isDirect = snapshot.settings.routingMode.equals("direct", ignoreCase = true)
             val isRule = snapshot.settings.routingMode.equals("rule", ignoreCase = true)
             val primaryGroup = if (isRule) snapshot.primarySelectGroup else null
@@ -228,68 +311,17 @@ fun NetoHomePane(
                 }
                 else -> "点击选择节点或策略组"
             }
-            Card(
+            NetoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 8.dp),
             ) {
-                ArrowPreference(
+                NetoArrowPreference(
                     title = selectorTitle,
                     summary = summary,
                     onClick = onOpenNodes,
                 )
-            }
-        }
-
-        item(key = "routing-mode") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf("rule" to "规则", "global" to "全局", "direct" to "直连").forEach { (mode, label) ->
-                    val active = snapshot.settings.routingMode.equals(mode, ignoreCase = true)
-                    Button(
-                        onClick = { client.setRoutingMode(mode) },
-                        modifier = Modifier.weight(1f),
-                        colors = if (active) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                    ) {
-                        Text(label)
-                    }
-                }
-            }
-        }
-
-        val errorText = actionError?.takeIf { it.isNotBlank() }
-            ?: snapshot.connection.lastError?.takeIf { it.isNotBlank() }
-        if (errorText != null) {
-            item(key = "error-banner") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                    insideMargin = PaddingValues(12.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = errorText,
-                            style = MiuixTheme.textStyles.body2,
-                            color = Color(0xFFD8524C),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (actionError != null) {
-                            TextButton(text = "关闭", onClick = client::clearError)
-                        }
-                    }
-                }
             }
         }
 
@@ -307,27 +339,28 @@ fun NetoHomePane(
             ) {
                 Text(
                     text = "状态概览",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                ) {
                     if (customizing) {
                         TextButton(
-                            text = "恢复默认",
                             onClick = client::resetDashboardWidgets,
-                        )
+                        ) { Text("恢复默认") }
                     }
                     TextButton(
-                        text = if (customizing) "完成" else "自定义",
                         onClick = { customizing = !customizing },
-                    )
+                    ) { Text(if (customizing) "完成" else "自定义") }
                 }
             }
         }
 
-        if (customizing) {
-            item(key = "customize-panel") {
-                Card(
+        item(key = "customize-panel") {
+            AnimatedVisibility(visible = customizing) {
+                NetoCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -339,7 +372,7 @@ fun NetoHomePane(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(modifier = Modifier.weight(1f)) {
-                                SwitchPreference(
+                                NetoSwitchPreference(
                                     title = w.titleZh,
                                     checked = w.enabled,
                                     onCheckedChange = { on ->
@@ -349,15 +382,13 @@ fun NetoHomePane(
                             }
                             if (idx > 0) {
                                 TextButton(
-                                    text = "↑",
                                     onClick = { client.updateDashboardWidget(w.id, moveDelta = -1) },
-                                )
+                                ) { Text("↑") }
                             }
                             if (idx < allWidgets.lastIndex) {
                                 TextButton(
-                                    text = "↓",
                                     onClick = { client.updateDashboardWidget(w.id, moveDelta = 1) },
-                                )
+                                ) { Text("↓") }
                             }
                         }
                     }
@@ -388,14 +419,14 @@ fun NetoHomePane(
                         currentMs = snapshot.telemetry.latencyMs,
                         title = "连通延迟",
                         trailing = {
-                            TextButton(text = "探测", onClick = client::probeTunnelNow)
+                            TextButton(onClick = client::probeTunnelNow) { Text("探测") }
                         },
                         modifier = cardMod,
                     )
 
-                    "active_connections" -> Card(
+                    "active_connections" -> NetoCard(
                         modifier = cardMod,
-                        insideMargin = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -404,15 +435,15 @@ fun NetoHomePane(
                         ) {
                             Text(
                                 text = "活跃会话",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (snapshot.connection.connected) {
-                                    TextButton(text = "断开全部", onClick = client::closeAllConnections)
+                                    TextButton(onClick = client::closeAllConnections) { Text("断开全部") }
                                 }
                                 if (onOpenConnections != null) {
-                                    TextButton(text = "查看", onClick = onOpenConnections)
+                                    TextButton(onClick = onOpenConnections) { Text("查看") }
                                 }
                             }
                         }
@@ -423,14 +454,14 @@ fun NetoHomePane(
                         )
                         Text(
                             text = "累计 ↑ ${formatNetoBytes(snapshot.telemetry.uploadBytes)} · ↓ ${formatNetoBytes(snapshot.telemetry.downloadBytes)}",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
-                    "exit_check" -> Card(
+                    "exit_check" -> NetoCard(
                         modifier = cardMod,
-                        insideMargin = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -439,13 +470,12 @@ fun NetoHomePane(
                         ) {
                             Text(
                                 text = "出口检测",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             TextButton(
-                                text = if (checkingConnectivity) "检测中..." else "检测",
                                 onClick = client::checkConnectivity,
-                            )
+                            ) { Text(if (checkingConnectivity) "检测中..." else "检测") }
                         }
                         Spacer(Modifier.height(4.dp))
                         val checkRes = snapshot.lastNetworkCheck
@@ -453,8 +483,8 @@ fun NetoHomePane(
                             Text(text = "未检测", fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = "检测出口 IP 与站点连通延迟",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
                             val ipLine = listOfNotNull(checkRes.exitIp, checkRes.exitCountry, checkRes.exitIsp)
@@ -489,15 +519,15 @@ fun NetoHomePane(
                         }
                     }
 
-                    "traffic_usage" -> Card(
+                    "traffic_usage" -> NetoCard(
                         modifier = cardMod,
-                        insideMargin = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(12.dp),
                     ) {
                         val totalSession = snapshot.telemetry.uploadBytes + snapshot.telemetry.downloadBytes
                         Text(
                             text = "流量统计",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -506,8 +536,8 @@ fun NetoHomePane(
                         )
                         Text(
                             text = "上传 ${formatNetoBytes(snapshot.telemetry.uploadBytes)} · 下载 ${formatNetoBytes(snapshot.telemetry.downloadBytes)}",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val prof = snapshot.activeProfile
                         if (showProfilesSummaryWidget && prof != null && prof.totalBytes > 0L) {
@@ -515,7 +545,7 @@ fun NetoHomePane(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = "配额 ${formatNetoBytes(prof.usedBytes)} / ${formatNetoBytes(prof.totalBytes)}",
-                                style = MiuixTheme.textStyles.body2,
+                                style = MaterialTheme.typography.bodyMedium,
                             )
                             Spacer(Modifier.height(4.dp))
                             Box(
@@ -523,14 +553,14 @@ fun NetoHomePane(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(frac)
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(MiuixTheme.colorScheme.primary),
+                                        .background(MaterialTheme.colorScheme.primary),
                                 )
                             }
                         }
@@ -538,9 +568,9 @@ fun NetoHomePane(
 
                     "profiles_summary" -> {
                         val prof = snapshot.activeProfile
-                        Card(
+                        NetoCard(
                             modifier = cardMod,
-                            insideMargin = PaddingValues(12.dp),
+                            contentPadding = PaddingValues(12.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -549,15 +579,15 @@ fun NetoHomePane(
                             ) {
                                 Text(
                                     text = "订阅概览",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (prof != null && prof.url.isNotBlank()) {
-                                        TextButton(text = "刷新", onClick = { client.refreshProfile(prof.id) })
+                                        TextButton(onClick = { client.refreshProfile(prof.id) }) { Text("刷新") }
                                     }
                                     if (onOpenProfiles != null) {
-                                        TextButton(text = "管理", onClick = onOpenProfiles)
+                                        TextButton(onClick = onOpenProfiles) { Text("管理") }
                                     }
                                 }
                             }
@@ -570,23 +600,23 @@ fun NetoHomePane(
                             )
                             Text(
                                 text = if (prof != null) "${prof.nodeCount} 节点 · ${prof.ruleCount} 规则" else "暂无订阅",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
 
-                    "runtime_info" -> Card(
+                    "runtime_info" -> NetoCard(
                         modifier = cardMod,
-                        insideMargin = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(12.dp),
                     ) {
                         val ips = listOfNotNull(snapshot.telemetry.intranetIpv4, snapshot.telemetry.intranetIpv6)
                             .filter { it.isNotBlank() }
                             .joinToString(" · ")
                         Text(
                             text = "运行信息",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -597,8 +627,8 @@ fun NetoHomePane(
                         )
                         Text(
                             text = "混合端口 ${snapshot.settings.mixedPort} · 内存 ${formatNetoBytes(snapshot.telemetry.memoryBytes)}",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -612,8 +642,8 @@ internal fun NetoInlineBadge(
     text: String,
     color: Color? = null,
 ) {
-    val bg = (color ?: MiuixTheme.colorScheme.outline).copy(alpha = 0.16f)
-    val fg = color ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val bg = (color ?: MaterialTheme.colorScheme.outline).copy(alpha = 0.16f)
+    val fg = color ?: MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
@@ -622,7 +652,7 @@ internal fun NetoInlineBadge(
     ) {
         Text(
             text = text,
-            style = MiuixTheme.textStyles.body2,
+            style = MaterialTheme.typography.bodyMedium,
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

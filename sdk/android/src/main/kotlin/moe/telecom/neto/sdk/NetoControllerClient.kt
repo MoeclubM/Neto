@@ -479,6 +479,27 @@ class NetoControllerClient(
         }
     }
 
+    fun appendLocalProfileNode(id: String, node: JSONObject, onDone: (() -> Unit)? = null) {
+        if (_busy.value) return
+        _busy.value = true
+        _actionError.value = null
+        scope.launch {
+            try {
+                val params = JSONObject().put("id", id).put("node", node)
+                _snapshot.value = withContext(Dispatchers.IO) {
+                    val result = NetoBridge.call("append_local_profile_node", params).getJSONObject("result")
+                    NetoSnapshot.fromJson(result)
+                }
+                onDone?.invoke()
+            } catch (err: Exception) {
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                _actionError.value = err.message ?: "保存节点失败"
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
     fun refreshProfile(id: String? = null) {
         val params = JSONObject().apply { if (!id.isNullOrBlank()) put("id", id) }
         runCall("refresh_profile", params)

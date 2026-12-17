@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,23 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun NetoSettingsPane(
@@ -59,6 +54,7 @@ fun NetoSettingsPane(
     extraHeaderSlot: (@Composable () -> Unit)? = null,
     generalExtraSlot: (@Composable () -> Unit)? = null,
     extraFooterSlot: (@Composable () -> Unit)? = null,
+    onDetailTitleChanged: ((String?) -> Unit)? = null,
 ) {
     val settings = snapshot.settings
     val context = LocalContext.current
@@ -75,221 +71,226 @@ fun NetoSettingsPane(
         subpage = "root"
     }
 
+    androidx.compose.runtime.LaunchedEffect(subpage, onDetailTitleChanged != null) {
+        onDetailTitleChanged?.invoke(if (subpage == "dns_tun") "DNS 与网络参数" else null)
+    }
+
     val themeModes = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
     val dnsModes = listOf("virtual" to "虚拟 DNS", "over_tcp" to "TCP 转发", "direct" to "直连 DNS")
     val dnsIdx = dnsModes.indexOfFirst { it.first == settings.vpnDnsMode }.coerceAtLeast(0)
 
-    when (subpage) {
-        "app_rules" -> NetoAppRulesSubpage(
-            settings = settings,
-            installedApps = installedApps,
-            client = client,
-            modifier = modifier,
-            onBack = { subpage = "root" },
-        )
+    NetoPageEntrance(subpage, modifier) {
+        when (subpage) {
+            "app_rules" -> NetoAppRulesSubpage(
+                settings = settings,
+                installedApps = installedApps,
+                client = client,
+                modifier = modifier,
+                onBack = { subpage = "root" },
+            )
 
-        "dns_tun" -> LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-            overscrollEffect = null,
-        ) {
-            item(key = "hdr") {
-                NetoSubpageHeader(title = "DNS 与网络参数", onBack = { subpage = "root" })
-            }
-            item(key = "dns-card") {
-                NetoPreferenceCard {
-                    SwitchPreference(
-                        title = "启用 IPv6",
-                        checked = settings.ipv6Enabled,
-                        onCheckedChange = { client.updateSettings(JSONObject().put("ipv6_enabled", it), restartIfConnected = true) },
-                    )
-                    OverlayDropdownPreference(
-                        title = "DNS 模式",
-                        summary = dnsModes[dnsIdx].second,
-                        items = dnsModes.map { it.second },
-                        selectedIndex = dnsIdx,
-                        onSelectedIndexChange = { idx ->
-                            client.updateSettings(JSONObject().put("vpn_dns_mode", dnsModes[idx].first), restartIfConnected = true)
-                        },
-                    )
-                    NetoEditPreference(
-                        title = "虚拟 DNS 网段",
-                        value = settings.virtualDnsPool,
-                        onConfirm = { v ->
-                            if (v.isNotBlank()) {
-                                client.updateSettings(JSONObject().put("virtual_dns_pool", v), restartIfConnected = true)
-                            }
-                        },
-                    )
-                    NetoEditPreference(
-                        title = "连通测速地址",
-                        value = settings.nodeTestUrl,
-                        onConfirm = { client.updateSettings(JSONObject().put("node_test_url", it)) },
-                    )
-                    NetoEditPreference(
-                        title = "节点解析 DoH",
-                        value = settings.nodeDns,
-                        onConfirm = { client.updateSettings(JSONObject().put("node_dns", it)) },
-                    )
-                    NetoEditPreference(
-                        title = "代理 DNS",
-                        value = settings.overseasDns,
-                        onConfirm = { client.updateSettings(JSONObject().put("overseas_dns", it), restartIfConnected = true) },
-                    )
-                    NetoEditPreference(
-                        title = "直连 DNS",
-                        value = settings.directDns,
-                        onConfirm = { client.updateSettings(JSONObject().put("direct_dns", it), restartIfConnected = true) },
-                    )
+            "dns_tun" -> LazyColumn(
+                modifier = modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                overscrollEffect = null,
+            ) {
+                if (onDetailTitleChanged == null) item(key = "hdr") {
+                    NetoSubpageHeader(title = "DNS 与网络参数", onBack = { subpage = "root" })
                 }
-            }
-        }
-
-        "logs" -> NetoLogsSubpage(
-            logs = logs,
-            client = client,
-            modifier = modifier,
-            onBack = { subpage = "root" },
-        )
-
-        else -> LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-            overscrollEffect = null,
-        ) {
-            if (extraHeaderSlot != null) {
-                item(key = "extra-header") {
-                    extraHeaderSlot()
-                }
-            }
-
-            item(key = "general") {
-                SmallTitle("常规")
-                NetoPreferenceCard {
-                    val themeIdx = themeModes.indexOfFirst { it.first == settings.themeMode }.coerceAtLeast(0)
-                    OverlayDropdownPreference(
-                        title = "外观主题",
-                        summary = themeModes[themeIdx].second,
-                        items = themeModes.map { it.second },
-                        selectedIndex = themeIdx,
-                        onSelectedIndexChange = { idx ->
-                            client.updateSettings(JSONObject().put("theme_mode", themeModes[idx].first))
-                        },
-                    )
-                    val appCount = if (settings.appRuleMode == "allow") settings.allowedApps.size else settings.excludedApps.size
-                    ArrowPreference(
-                        title = "分应用代理",
-                        summary = if (appCount == 0) "默认接管全部应用" else "已选 $appCount 个应用 (${if (settings.appRuleMode == "allow") "仅代理" else "绕过"})",
-                        onClick = {
-                            client.loadInstalledAppsIfNeeded()
-                            subpage = "app_rules"
-                        },
-                    )
-                    if (generalExtraSlot != null) {
-                        generalExtraSlot()
-                    }
-                }
-            }
-
-            item(key = "access") {
-                SmallTitle("网络接入")
-                NetoPreferenceCard {
-                    NetoEditPreference(
-                        title = "本地混合端口",
-                        value = settings.mixedPort.toString(),
-                        onConfirm = { v ->
-                            v.toIntOrNull()?.takeIf { it in 1024..65535 }?.let {
-                                client.updateSettings(JSONObject().put("mixed_port", it), restartIfConnected = true)
-                            }
-                        },
-                    )
-                    SwitchPreference(
-                        title = "允许局域网连接",
-                        checked = settings.allowLan,
-                        onCheckedChange = { client.updateSettings(JSONObject().put("allow_lan", it), restartIfConnected = true) },
-                    )
-                }
-            }
-
-            item(key = "advanced") {
-                SmallTitle("高级与诊断")
-                NetoPreferenceCard {
-                    ArrowPreference(
-                        title = "DNS 与网络参数",
-                        summary = "${dnsModes[dnsIdx].second} · IPv6 ${if (settings.ipv6Enabled) "开" else "关"}",
-                        onClick = { subpage = "dns_tun" },
-                    )
-                    ArrowPreference(
-                        title = "运行日志",
-                        summary = if (logs.isEmpty()) "查看运行日志" else "最近 ${logs.size} 条记录",
-                        onClick = {
-                            client.refreshLogs()
-                            subpage = "logs"
-                        },
-                    )
-                }
-            }
-
-            if (updateRepo.isNotBlank() && appVersion.isNotBlank()) {
-                item(key = "about-update") {
-                    SmallTitle("关于")
+                item(key = "dns-card") {
                     NetoPreferenceCard {
-                        ArrowPreference(
-                            title = "检查更新",
-                            summary = when {
-                                checkingUpdate -> "正在检查更新…"
-                                downloadingUpdate -> {
-                                    val pct = downloadProgress?.percent
-                                    if (pct != null) "正在下载更新… $pct%" else "正在下载更新…"
-                                }
-                                pendingUpdate?.hasUpdate == true -> "发现新版本 ${pendingUpdate!!.latestVersion}"
-                                else -> "当前版本 v${appVersion.removePrefix("v")}"
+                        NetoSwitchPreference(
+                            title = "启用 IPv6",
+                            checked = settings.ipv6Enabled,
+                            onCheckedChange = { client.updateSettings(JSONObject().put("ipv6_enabled", it), restartIfConnected = true) },
+                        )
+                        NetoDropdownPreference(
+                            title = "DNS 模式",
+                            items = dnsModes.map { it.second },
+                            selectedIndex = dnsIdx,
+                            onSelectedIndexChange = { idx ->
+                                client.updateSettings(JSONObject().put("vpn_dns_mode", dnsModes[idx].first), restartIfConnected = true)
                             },
-                            onClick = {
-                                if (checkingUpdate || downloadingUpdate) {
-                                    if (downloadingUpdate) showUpdateDialog = true
-                                    return@ArrowPreference
-                                }
-                                if (pendingUpdate?.hasUpdate == true) {
-                                    downloadError = null
-                                    showUpdateDialog = true
-                                    return@ArrowPreference
-                                }
-                                checkingUpdate = true
-                                NetoUpdateNotifier.notifyChecking(context, appTitle, appVersion)
-                                scope.launch {
-                                    try {
-                                        val res = client.checkUpdate(updateRepo, appVersion)
-                                        NetoUpdateNotifier.notifyCheckResult(
-                                            context = context,
-                                            appTitle = appTitle,
-                                            hasUpdate = res.hasUpdate,
-                                            latestVersion = res.latestVersion,
-                                            currentVersion = appVersion,
-                                        )
-                                        if (res.hasUpdate) {
-                                            pendingUpdate = res
-                                            downloadError = null
-                                            showUpdateDialog = true
-                                        } else {
-                                            Toast.makeText(context, "已是最新版本", Toast.LENGTH_SHORT).show()
-                                        }
-                                    } catch (err: Throwable) {
-                                        NetoUpdateNotifier.notifyError(context, appTitle, err.message ?: "检查更新失败")
-                                        Toast.makeText(context, "检查更新失败：${err.message}", Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        checkingUpdate = false
-                                    }
+                        )
+                        NetoEditPreference(
+                            title = "虚拟 DNS 网段",
+                            value = settings.virtualDnsPool,
+                            onConfirm = { v ->
+                                if (v.isNotBlank()) {
+                                    client.updateSettings(JSONObject().put("virtual_dns_pool", v), restartIfConnected = true)
                                 }
                             },
+                        )
+                        NetoEditPreference(
+                            title = "连通测速地址",
+                            value = settings.nodeTestUrl,
+                            onConfirm = { client.updateSettings(JSONObject().put("node_test_url", it)) },
+                        )
+                        NetoEditPreference(
+                            title = "节点解析 DoH",
+                            value = settings.nodeDns,
+                            onConfirm = { client.updateSettings(JSONObject().put("node_dns", it)) },
+                        )
+                        NetoEditPreference(
+                            title = "代理 DNS",
+                            value = settings.overseasDns,
+                            onConfirm = { client.updateSettings(JSONObject().put("overseas_dns", it), restartIfConnected = true) },
+                        )
+                        NetoEditPreference(
+                            title = "直连 DNS",
+                            value = settings.directDns,
+                            onConfirm = { client.updateSettings(JSONObject().put("direct_dns", it), restartIfConnected = true) },
                         )
                     }
                 }
             }
 
-            if (extraFooterSlot != null) {
-                item(key = "extra-footer") {
-                    extraFooterSlot()
+            "logs" -> NetoLogsSubpage(
+                logs = logs,
+                client = client,
+                modifier = modifier,
+                onBack = { subpage = "root" },
+            )
+
+            else -> LazyColumn(
+                modifier = modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                overscrollEffect = null,
+            ) {
+                if (extraHeaderSlot != null) {
+                    item(key = "extra-header") {
+                        extraHeaderSlot()
+                    }
+                }
+
+                item(key = "general") {
+                    NetoSectionTitle("常规")
+                    NetoPreferenceCard {
+                        val themeIdx = themeModes.indexOfFirst { it.first == settings.themeMode }.coerceAtLeast(0)
+                        NetoDropdownPreference(
+                            title = "外观主题",
+                            summary = themeModes[themeIdx].second,
+                            items = themeModes.map { it.second },
+                            selectedIndex = themeIdx,
+                            onSelectedIndexChange = { idx ->
+                                client.updateSettings(JSONObject().put("theme_mode", themeModes[idx].first))
+                            },
+                        )
+                        val appCount = if (settings.appRuleMode == "allow") settings.allowedApps.size else settings.excludedApps.size
+                        NetoArrowPreference(
+                            title = "分应用代理",
+                            summary = if (appCount == 0) "默认接管全部应用" else "已选 $appCount 个应用 (${if (settings.appRuleMode == "allow") "仅代理" else "绕过"})",
+                            onClick = {
+                                client.loadInstalledAppsIfNeeded()
+                                subpage = "app_rules"
+                            },
+                        )
+                        if (generalExtraSlot != null) {
+                            generalExtraSlot()
+                        }
+                    }
+                }
+
+                item(key = "access") {
+                    NetoSectionTitle("网络接入")
+                    NetoPreferenceCard {
+                        NetoEditPreference(
+                            title = "本地混合端口",
+                            value = settings.mixedPort.toString(),
+                            onConfirm = { v ->
+                                v.toIntOrNull()?.takeIf { it in 1024..65535 }?.let {
+                                    client.updateSettings(JSONObject().put("mixed_port", it), restartIfConnected = true)
+                                }
+                            },
+                        )
+                        NetoSwitchPreference(
+                            title = "允许局域网连接",
+                            checked = settings.allowLan,
+                            onCheckedChange = { client.updateSettings(JSONObject().put("allow_lan", it), restartIfConnected = true) },
+                        )
+                    }
+                }
+
+                item(key = "advanced") {
+                    NetoSectionTitle("高级与诊断")
+                    NetoPreferenceCard {
+                        NetoArrowPreference(
+                            title = "DNS 与网络参数",
+                            summary = "${dnsModes[dnsIdx].second} · IPv6 ${if (settings.ipv6Enabled) "开" else "关"}",
+                            onClick = { subpage = "dns_tun" },
+                        )
+                        NetoArrowPreference(
+                            title = "运行日志",
+                            summary = if (logs.isEmpty()) "查看运行日志" else "最近 ${logs.size} 条记录",
+                            onClick = {
+                                client.refreshLogs()
+                                subpage = "logs"
+                            },
+                        )
+                    }
+                }
+
+                if (updateRepo.isNotBlank() && appVersion.isNotBlank()) {
+                    item(key = "about-update") {
+                        NetoSectionTitle("关于")
+                        NetoPreferenceCard {
+                            NetoArrowPreference(
+                                title = "检查更新",
+                                summary = when {
+                                    checkingUpdate -> "正在检查更新…"
+                                    downloadingUpdate -> {
+                                        val pct = downloadProgress?.percent
+                                        if (pct != null) "正在下载更新… $pct%" else "正在下载更新…"
+                                    }
+                                    pendingUpdate?.hasUpdate == true -> "发现新版本 ${pendingUpdate!!.latestVersion}"
+                                    else -> "当前版本 v${appVersion.removePrefix("v")}"
+                                },
+                                onClick = check@{
+                                    if (checkingUpdate || downloadingUpdate) {
+                                        if (downloadingUpdate) showUpdateDialog = true
+                                        return@check
+                                    }
+                                    if (pendingUpdate?.hasUpdate == true) {
+                                        downloadError = null
+                                        showUpdateDialog = true
+                                        return@check
+                                    }
+                                    checkingUpdate = true
+                                    NetoUpdateNotifier.notifyChecking(context, appTitle, appVersion)
+                                    scope.launch {
+                                        try {
+                                            val res = client.checkUpdate(updateRepo, appVersion)
+                                            NetoUpdateNotifier.notifyCheckResult(
+                                                context = context,
+                                                appTitle = appTitle,
+                                                hasUpdate = res.hasUpdate,
+                                                latestVersion = res.latestVersion,
+                                                currentVersion = appVersion,
+                                            )
+                                            if (res.hasUpdate) {
+                                                pendingUpdate = res
+                                                downloadError = null
+                                                showUpdateDialog = true
+                                            } else {
+                                                Toast.makeText(context, "已是最新版本", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } catch (err: Throwable) {
+                                            NetoUpdateNotifier.notifyError(context, appTitle, err.message ?: "检查更新失败")
+                                            Toast.makeText(context, "检查更新失败：${err.message}", Toast.LENGTH_SHORT).show()
+                                        } finally {
+                                            checkingUpdate = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (extraFooterSlot != null) {
+                    item(key = "extra-footer") {
+                        extraFooterSlot()
+                    }
                 }
             }
         }
@@ -318,14 +319,12 @@ fun NetoSettingsPane(
             onDismissRequest = { if (!downloadingUpdate) showUpdateDialog = false },
         ) {
             TextButton(
-                text = if (downloadingUpdate) "后台下载" else "稍后",
                 onClick = { showUpdateDialog = false },
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = if (downloadingUpdate) "下载中…" else if (onInstallApk != null && updateInfo.downloadUrl.endsWith(".apk", ignoreCase = true)) "下载并安装" else "下载更新",
-                onClick = {
-                    if (downloadingUpdate) return@TextButton
+            ) { Text(if (downloadingUpdate) "后台下载" else "稍后") }
+            Button(
+                onClick = download@{
+                    if (downloadingUpdate) return@download
                     val target = updateInfo.downloadUrl.ifBlank { updateInfo.releaseUrl }
                     if (onInstallApk != null && target.endsWith(".apk", ignoreCase = true)) {
                         downloadProgress = null
@@ -361,8 +360,7 @@ fun NetoSettingsPane(
                 },
                 modifier = Modifier.weight(1f),
                 enabled = !downloadingUpdate,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            ) { Text(if (downloadingUpdate) "下载中…" else if (onInstallApk != null && updateInfo.downloadUrl.endsWith(".apk", ignoreCase = true)) "下载并安装" else "下载更新") }
         }
     }
 }
@@ -390,25 +388,24 @@ private fun NetoAppRulesSubpage(
                     Button(
                         onClick = { client.updateSettings(JSONObject().put("app_rule_mode", m), restartIfConnected = true) },
                         modifier = Modifier.weight(1f),
-                        colors = if (settings.appRuleMode == m) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                        colors = if (settings.appRuleMode == m) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                     ) {
                         Text(label)
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            TextField(
+            OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                label = "搜索应用名称或包名",
-                useLabelAsPlaceholder = true,
+                label = { Text("搜索应用名称或包名", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(6.dp))
         }
         NetoPreferenceCard {
-            SwitchPreference(
+            NetoSwitchPreference(
                 title = "显示系统应用",
                 checked = showSystem,
                 onCheckedChange = { showSystem = it },
@@ -421,8 +418,8 @@ private fun NetoAppRulesSubpage(
         ) {
             items(filtered, key = { it.packageName }) { app ->
                 val checked = selectedSet.contains(app.packageName)
-                Card(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    CheckboxPreference(
+                NetoCard(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    NetoCheckboxPreference(
                         title = app.label,
                         summary = app.packageName,
                         checked = checked,
@@ -459,7 +456,7 @@ private fun NetoLogsSubpage(
             title = "运行日志",
             onBack = onBack,
             trailing = {
-                TextButton(text = "清空", onClick = client::clearLogs)
+                TextButton(onClick = client::clearLogs) { Text("清空") }
             },
         )
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -468,39 +465,38 @@ private fun NetoLogsSubpage(
                     Button(
                         onClick = { level = k },
                         modifier = Modifier.weight(1f),
-                        colors = if (level == k) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                        colors = if (level == k) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                     ) {
                         Text(label)
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            TextField(
+            OutlinedTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
-                label = "筛选日志内容",
-                useLabelAsPlaceholder = true,
+                label = { Text("筛选日志内容", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
         }
-        Card(
+        NetoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 12.dp)
                 .padding(bottom = 14.dp),
-            insideMargin = PaddingValues(12.dp),
+            contentPadding = PaddingValues(12.dp),
         ) {
             if (logs.isEmpty()) {
-                Text("暂无日志", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("暂无日志", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize(), overscrollEffect = null) {
                     items(logs.takeLast(160)) { entry ->
                         Text(
                             "[${entry.level.uppercase()}] ${entry.message}",
-                            style = MiuixTheme.textStyles.body2,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(vertical = 2.dp),
                         )

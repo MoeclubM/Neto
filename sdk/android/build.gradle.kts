@@ -10,7 +10,6 @@ val minNdkApi = 26
 val appMinApi = 33
 val compileApi = 37
 val androidNdkVer = "28.2.13676358"
-val miuixVersion = "0.9.4"
 
 extensions.extraProperties["netoMinAndroidApi"] = minNdkApi
 extensions.extraProperties["netoAndroidNdkVersion"] = androidNdkVer
@@ -66,12 +65,8 @@ dependencies {
     api("androidx.activity:activity-compose:1.13.0")
     api("androidx.compose.material:material-icons-extended")
     api("androidx.compose.ui:ui")
+    api("androidx.compose.material3:material3")
     api("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     api("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     api("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0")
-    api("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
-    api("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
-    api("top.yukonga.miuix.kmp:miuix-icons-android:$miuixVersion")
-    api("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
-    api("top.yukonga.miuix.kmp:miuix-shader-android:$miuixVersion")
 }

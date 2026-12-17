@@ -7,7 +7,7 @@
 - **逻辑共用、界面与系统能力原生分离**：
   - 共享核心层（`crates/neto-core`、`crates/neto-ffi`）：统一负责远程订阅拉取与编辑（`Aerion` / `Clash.Meta` YAML、`subscription-userinfo` 配额解析、远程 `rule-providers` 规则展开）、本地 YAML 导入与编辑、DoH 与 `Flux` 多通道静态解析、多策略组自动选路（`select` / `url-test` / `fallback`）、SOCKS5 / 规则路由 / TUN 会话管理、HTTP/HTTPS/SOCKS5 同端口本地混合代理、TCP/UDP 实时活跃与已关闭会话追踪及单条/全部断开、分流规则检索与匹配测试、出口 IP 与多站点连通探测、分级日志过滤。
   - 原生系统层（`neto-platform-android`、`neto-platform-windows`、`crates/neto-service`、`neto-platform-linux`）：分别实现 Android `VpnService` 套接字保护与底层物理网络绑定、Windows `LocalSystem` 系统服务模式 TUN 接管（GUI 保持普通用户权限运行，通过命名管道控制 `neto-service.exe`）与 `WinINet` 系统代理及注册表自启、Linux Wayland 会话优先、`gsettings` / `kwriteconfig` 系统代理与 `StatusNotifierItem` 原生托盘。
-  - 原生界面层：Android 采用 Jetpack Compose + Miuix，Windows 采用 WinUI 3（.NET 9），Linux Wayland 采用 GTK4 + libadwaita。
+  - 原生界面层：Android 采用 Jetpack Compose + Material 3，Windows 采用 WinUI 3（.NET 9），Linux Wayland 采用 GTK4 + libadwaita。
 - **清晰的导航与页面职责**：
   - 桌面与移动端统一一级导航：`主页`、`节点`、`会话`、`规则`、`订阅`、`设置`。
   - **统一主页**：无页面标题干扰，顶部集中展示连接状态与时长、主连接开关、节点快速切换、规则/全局/直连模式（桌面端同时提供系统代理与 TUN 服务模式开关），下方支持实时速率、活跃会话、出口检测、流量统计、订阅概览、连通延迟、运行信息卡片的显示开关、上下排序与恢复默认。

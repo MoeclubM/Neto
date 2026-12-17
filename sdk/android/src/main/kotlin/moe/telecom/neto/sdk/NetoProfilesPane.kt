@@ -1,6 +1,14 @@
 package moe.telecom.neto.sdk
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,19 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun NetoProfilesPane(
@@ -53,10 +57,43 @@ fun NetoProfilesPane(
     var localName by rememberSaveable { mutableStateOf("") }
     var yamlText by rememberSaveable { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<NetoProfileBrief?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportFeedback by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/yaml")) { uri ->
+        val profileId = exportId
+        exportId = null
+        if (uri != null && profileId != null) {
+            scope.launch {
+                try {
+                    val yaml = client.getProfileYaml(profileId)
+                    withContext(Dispatchers.IO) {
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) { "无法打开目标文件" }
+                            .bufferedWriter(Charsets.UTF_8).use { it.write(yaml) }
+                    }
+                    exportFeedback = "已导出 YAML"
+                } catch (err: Exception) {
+                    if (err is CancellationException) throw err
+                    exportFeedback = "导出失败：请检查文件位置或配置是否仍存在。"
+                }
+            }
+        }
+    }
     val flagOptions = listOf("aerion" to "Aerion", "meta" to "Clash Meta")
 
     BackHandler(enabled = subpage != "root") {
         subpage = "root"
+    }
+
+    if (subpage == "manual") {
+        NetoPageEntrance(subpage, modifier) {
+            NetoManualProfilePane(
+                client = client, snapshot = snapshot, addNode = false, busy = busy, error = actionError,
+                onBack = { client.clearError(); subpage = "root" },
+            )
+        }
+        return
     }
 
     if (subpage == "advanced") {
@@ -69,28 +106,26 @@ fun NetoProfilesPane(
                 NetoSubpageHeader(title = "高级与本地导入", onBack = { subpage = "root" })
             }
             item(key = "adv-remote") {
-                SmallTitle("远程订阅参数")
-                Card(
+                NetoSectionTitle("远程订阅参数")
+                NetoCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 10.dp),
-                    insideMargin = PaddingValues(14.dp),
+                    contentPadding = PaddingValues(14.dp),
                 ) {
-                    TextField(
+                    OutlinedTextField(
                         value = advName,
                         onValueChange = { advName = it },
-                        label = "备注名称（可选）",
-                        useLabelAsPlaceholder = true,
+                        label = { Text("备注名称（可选）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
-                    TextField(
+                    OutlinedTextField(
                         value = advUrl,
                         onValueChange = { advUrl = it },
-                        label = "订阅链接 URL",
-                        useLabelAsPlaceholder = true,
+                        label = { Text("订阅链接 URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -100,7 +135,7 @@ fun NetoProfilesPane(
                             Button(
                                 onClick = { flag = key },
                                 modifier = Modifier.weight(1f),
-                                colors = if (flag == key) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                                colors = if (flag == key) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                             ) {
                                 Text(label)
                             }
@@ -120,7 +155,7 @@ fun NetoProfilesPane(
                                 }
                             },
                             enabled = !busy && advUrl.isNotBlank(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            colors = ButtonDefaults.buttonColors(),
                         ) {
                             Text(if (busy) "导入中" else "拉取添加")
                         }
@@ -128,28 +163,26 @@ fun NetoProfilesPane(
                 }
             }
             item(key = "adv-local") {
-                SmallTitle("本地 YAML 配置")
-                Card(
+                NetoSectionTitle("本地 YAML 配置")
+                NetoCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 10.dp),
-                    insideMargin = PaddingValues(14.dp),
+                    contentPadding = PaddingValues(14.dp),
                 ) {
-                    TextField(
+                    OutlinedTextField(
                         value = localName,
                         onValueChange = { localName = it },
-                        label = "配置名称（可选）",
-                        useLabelAsPlaceholder = true,
+                        label = { Text("配置名称（可选）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
-                    TextField(
+                    OutlinedTextField(
                         value = yamlText,
                         onValueChange = { yamlText = it },
-                        label = "粘贴 Clash / Aerion YAML",
-                        useLabelAsPlaceholder = true,
+                        label = { Text("粘贴 Clash / Aerion YAML", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 7,
                         maxLines = 14,
                         modifier = Modifier.fillMaxWidth(),
@@ -165,7 +198,7 @@ fun NetoProfilesPane(
                                 }
                             },
                             enabled = !busy && yamlText.isNotBlank(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            colors = ButtonDefaults.buttonColors(),
                         ) {
                             Text("保存本地配置")
                         }
@@ -181,19 +214,30 @@ fun NetoProfilesPane(
         contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
         overscrollEffect = null,
     ) {
+        item(key = "create-manual") {
+            Button(
+                onClick = { client.clearError(); subpage = "manual" },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+            ) { Text("手动创建配置") }
+        }
+        exportFeedback?.let { message ->
+            item(key = "export-feedback") {
+                NetoPreferenceCard { Text(message, modifier = Modifier.padding(14.dp)) }
+            }
+        }
         item(key = "import-quick") {
-            Card(
+            NetoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 10.dp),
-                insideMargin = PaddingValues(14.dp),
+                contentPadding = PaddingValues(14.dp),
             ) {
-                TextField(
+                OutlinedTextField(
                     value = quickUrl,
                     onValueChange = { quickUrl = it },
-                    label = "https://... 订阅链接 URL",
-                    useLabelAsPlaceholder = true,
+                    label = { Text("https://... 订阅链接 URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -204,14 +248,13 @@ fun NetoProfilesPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        text = "高级 / 本地导入",
                         onClick = {
                             if (quickUrl.isNotBlank() && advUrl.isBlank()) {
                                 advUrl = quickUrl.trim()
                             }
                             subpage = "advanced"
                         },
-                    )
+                    ) { Text("高级 / 本地导入") }
                     Button(
                         onClick = {
                             if (quickUrl.isNotBlank()) {
@@ -221,7 +264,7 @@ fun NetoProfilesPane(
                             }
                         },
                         enabled = !busy && quickUrl.isNotBlank(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        colors = ButtonDefaults.buttonColors(),
                     ) {
                         Text(if (busy) "导入中" else "导入")
                     }
@@ -234,7 +277,7 @@ fun NetoProfilesPane(
                 NetoPreferenceCard {
                     Text(
                         actionError,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp),
                     )
                 }
@@ -248,12 +291,11 @@ fun NetoProfilesPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SmallTitle("已保存订阅")
+                    NetoSectionTitle("已保存订阅")
                     if (snapshot.profiles.count { it.url.isNotBlank() } > 1) {
                         TextButton(
-                            text = "全部更新",
                             onClick = client::refreshAllProfiles,
-                        )
+                        ) { Text("全部更新") }
                     }
                 }
             }
@@ -264,13 +306,13 @@ fun NetoProfilesPane(
                 val fmtTag = if (prof.url.isNotBlank()) {
                     if (prof.flag.equals("meta", ignoreCase = true)) "Meta · " else "Aerion · "
                 } else ""
-                Card(
+                NetoCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 8.dp),
                 ) {
-                    RadioButtonPreference(
+                    NetoRadioPreference(
                         title = prof.name,
                         summary = "$fmtTag${prof.nodeCount} 节点 · ${prof.ruleCount} 规则$quota",
                         selected = prof.active,
@@ -316,37 +358,37 @@ fun NetoProfilesPane(
         var editAutoIdx by remember(editing.id) {
             mutableIntStateOf(intervals.indexOfFirst { it.first == editing.autoUpdateMins }.let { if (it >= 0) it else 2 })
         }
-        OverlayDialog(
+        NetoDialog(
             show = true,
-            title = "编辑订阅",
+            title = if (editing.kind == "local") "编辑本地配置" else "编辑订阅",
             onDismissRequest = { editingProfile = null },
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                TextField(
+                OutlinedTextField(
                     value = editName,
                     onValueChange = { editName = it },
-                    label = "订阅名称",
+                    label = { Text("订阅名称", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (editing.url.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    TextField(
+                    OutlinedTextField(
                         value = editUrl,
                         onValueChange = { editUrl = it },
-                        label = "订阅地址",
+                        label = { Text("订阅地址", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
-                    OverlayDropdownPreference(
+                    NetoDropdownPreference(
                         title = "订阅格式",
                         summary = flagOptions[editFlagIdx].second,
                         items = flagOptions.map { it.second },
                         selectedIndex = editFlagIdx,
                         onSelectedIndexChange = { editFlagIdx = it },
                     )
-                    OverlayDropdownPreference(
+                    NetoDropdownPreference(
                         title = "更新周期",
                         summary = intervals[editAutoIdx].second,
                         items = intervals.map { it.second },
@@ -354,16 +396,30 @@ fun NetoProfilesPane(
                         onSelectedIndexChange = { editAutoIdx = it },
                     )
                 }
+                if (editing.kind == "local" && editing.url.isBlank()) {
+                    TextButton(
+                        onClick = {
+                            exportFeedback = null
+                            exportId = editing.id
+                            val safeName = editName.trim().map { ch ->
+                                if (ch.isLetterOrDigit() || ch in "-_ ") ch else '_'
+                            }.joinToString("").take(80).ifBlank { "Neto-local" }
+                            exportLauncher.launch("$safeName.yaml")
+                            editingProfile = null
+                        },
+                    ) { Text("导出 YAML") }
+                    Text("导出的文件可能包含节点凭据，请勿公开分享。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        text = "取消",
                         onClick = { editingProfile = null },
                         modifier = Modifier.weight(1f),
-                    )
+                    ) { Text("取消") }
                     Spacer(Modifier.width(12.dp))
-                    TextButton(
-                        text = "保存",
+                    Button(
                         onClick = {
                             client.updateProfile(
                                 id = editing.id,
@@ -376,8 +432,7 @@ fun NetoProfilesPane(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
+                    ) { Text("保存") }
                 }
             }
         }
