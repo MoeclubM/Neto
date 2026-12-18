@@ -1,4 +1,4 @@
-use crate::config_compat::node_to_proxy_config;
+use crate::config_compat::{anytls_preconnect, node_to_proxy_config};
 use crate::connections::{RouteMatchFn, spawn_tracked_socks_ingress, static_route_matcher};
 use crate::http_proxy::connect_via_socks5;
 use crate::protocol::{AerionProxyConfig, spawn_aerion_listener};
@@ -379,7 +379,15 @@ pub(crate) async fn start_aerion_socks(
     } else {
         None
     };
-    let task = spawn_aerion_listener(listener, config, core.clone());
+    // Keep probes cold. Await TLS setup before reporting the SOCKS port to a VPN.
+    let task = match config {
+        AerionProxyConfig::AnyTls(cfg) if track_traffic && anytls_preconnect(&node)? => {
+            let serve =
+                aerion::client::prepare_client_listener(listener, cfg, core.clone(), true).await?;
+            tokio::spawn(serve)
+        }
+        config => spawn_aerion_listener(listener, config, core.clone()),
+    };
     Ok((local_addr, task, core, bypass_cidrs))
 }
 

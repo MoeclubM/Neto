@@ -4,6 +4,8 @@
 
 ## 核心特性
 
+单节点模式的 AnyTLS 节点可设置 `preconnect: true`，在启动 SOCKS 或 TUN 会话时预先连接一次上游。默认关闭。预连接沿用内核的 30 秒空闲回收策略，首次访问目标仍需服务端确认。节点测速和多节点路由不会预先建立连接。
+
 - **逻辑共用、界面与系统能力原生分离**：
   - 共享核心层（`crates/neto-core`、`crates/neto-ffi`）：统一负责远程订阅拉取与编辑（`Aerion` / `Clash.Meta` YAML、`subscription-userinfo` 配额解析、远程 `rule-providers` 规则展开）、本地 YAML 导入与编辑、DoH 与 `Flux` 多通道静态解析、多策略组自动选路（`select` / `url-test` / `fallback`）、SOCKS5 / 规则路由 / TUN 会话管理、HTTP/HTTPS/SOCKS5 同端口本地混合代理、TCP/UDP 实时活跃与已关闭会话追踪及单条/全部断开、分流规则检索与匹配测试、出口 IP 与多站点连通探测、分级日志过滤。
   - 原生系统层（`neto-platform-android`、`neto-platform-windows`、`crates/neto-service`、`neto-platform-linux`）：分别实现 Android `VpnService` 套接字保护与底层物理网络绑定、Windows `LocalSystem` 系统服务模式 TUN 接管（GUI 保持普通用户权限运行，通过命名管道控制 `neto-service.exe`）与 `WinINet` 系统代理及注册表自启、Linux Wayland 会话优先、`gsettings` / `kwriteconfig` 系统代理与 `StatusNotifierItem` 原生托盘。

@@ -104,6 +104,10 @@ mod sudoku_tests {
     }
 }
 
+pub(crate) fn anytls_preconnect(node: &Value) -> Result<bool> {
+    node_bool(node, &["preconnect"], false)
+}
+
 fn anytls_config(node: &Value, listen: SocketAddr) -> Result<ClientConfig> {
     let server_host = node_string(node, &["host", "server"])?;
     let tls = tls_object_field(node)?;
@@ -1992,6 +1996,15 @@ mod tests {
             "channels": [{ "connect_ports": "10000-10100", "transport": "udp", "public_key": udp_pub }]
         });
         assert!(node_to_proxy_config(&invalid_ports, "127.0.0.1:1080".parse()?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn anytls_preconnect_requires_explicit_opt_in() -> Result<()> {
+        assert!(!anytls_preconnect(&serde_json::json!({}))?);
+        assert!(anytls_preconnect(&serde_json::json!({"preconnect": true}))?);
+        assert!(!anytls_preconnect(&serde_json::json!({"preconnect": "off"}))?);
+        assert!(anytls_preconnect(&serde_json::json!({"preconnect": "bad"})).is_err());
         Ok(())
     }
 
